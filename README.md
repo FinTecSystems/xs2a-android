@@ -312,6 +312,18 @@ XS2AWizardFragment(
 Now every time the SDK encounters an URL to a bank which is known by us to support App2App redirection, the user gets asked if they want
 to perform the action within the WebView or the banking app.
 
+## Telemetry
+
+The SDK reports usage events of a session to the XS2A backend, the same way the web SDK does. They help us to analyze and debug sessions, e.g. which step was rendered, which button was pressed or which input was focused.
+
+- Events are sent to the `event` endpoint next to the backend of the session (`backendURL`) and are encrypted like all other requests.
+- An event consists of its type, a timestamp, the session key and a few details, such as callback names, the **names** of inputs (never the values the user typed), the URLs of clicked links, the selected bank search result and the SDK version.
+- Sending is best effort. It never blocks or fails the wizard. Events that occur while the device is offline are queued (up to 100) and sent once it is back online.
+- The backend decides whether events are stored (feature `wizard_event_logging`).
+
+> [!NOTE]
+> **TODO:** There is no way to disable telemetry yet. An opt-out, e.g. an `enableTelemetry` parameter for `XS2AWizard` and `XS2AWizardFragment`, is planned.
+
 ## License
 
 Please note that this mobile SDK is subject to the MIT license. MIT license does not apply to the logo of Tink Germany GmbH, the terms of use and the privacy policy of Tink Germany GmbH. The license terms of the logo of Tink Germany GmbH, the terms of use and the privacy policy of Tink Germany GmbH are included in the LICENSE as Tink Germany LICENSE.

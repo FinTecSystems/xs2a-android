@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.fintecsystems.xs2awizard.form.RadioLineData
 import com.fintecsystems.xs2awizard.form.components.shared.FormText
+import com.fintecsystems.xs2awizard.telemetry.LocalInputTracker
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
@@ -92,12 +93,16 @@ fun RadioLine(formData: RadioLineData) {
         )
     }
 
+    val inputTracker = LocalInputTracker.current
+
     /**
      * Callback for when the selected RadioButton changed.
      *
      * @param newValue
      */
     fun onSelectedChange(newValue: Int) {
+        inputTracker?.given()
+
         selectedValue = newValue
         // Update formData.value as well
         formData.value = JsonPrimitive(newValue)

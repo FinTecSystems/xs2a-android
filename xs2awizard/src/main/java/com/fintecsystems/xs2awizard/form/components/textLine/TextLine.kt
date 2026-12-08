@@ -41,6 +41,7 @@ import com.fintecsystems.xs2awizard.form.TextLineData
 import com.fintecsystems.xs2awizard.form.components.shared.FormText
 import com.fintecsystems.xs2awizard.form.components.shared.FormTextField
 import com.fintecsystems.xs2awizard.helper.JSONFormatter
+import com.fintecsystems.xs2awizard.telemetry.XS2AEvent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -161,6 +162,8 @@ fun TextLine(formData: TextLineData, viewModel: XS2AWizardViewModel) {
                 AutoCompleteDropdownContent(
                     autoCompleteData = autoCompleteResponse?.autoCompleteData,
                     onItemClick = {
+                        viewModel.track(XS2AEvent.autocompleteResultClicked(it))
+
                         textFieldValue = it
                         formData.value = JsonPrimitive(it)
                         showAutoCompleteDropdown = false

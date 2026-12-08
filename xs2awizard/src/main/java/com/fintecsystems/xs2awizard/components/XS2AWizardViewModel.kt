@@ -9,6 +9,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.annotation.RequiresApi
 import androidx.biometric.BiometricManager
@@ -18,6 +20,9 @@ import androidx.core.net.toUri
 import androidx.core.util.Consumer
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
@@ -29,6 +34,7 @@ import com.fintecsystems.xs2awizard.form.CheckBoxLineData
 import com.fintecsystems.xs2awizard.form.CredentialFormLineData
 import com.fintecsystems.xs2awizard.form.FormLineData
 import com.fintecsystems.xs2awizard.form.FormResponse
+import com.fintecsystems.xs2awizard.form.ParagraphLineData
 import com.fintecsystems.xs2awizard.helper.Crypto
 import com.fintecsystems.xs2awizard.helper.JSONFormatter
 import com.fintecsystems.xs2awizard.helper.MarkupParser
@@ -39,6 +45,8 @@ import com.fintecsystems.xs2awizard.helper.isBackButtonPresent
 import com.fintecsystems.xs2awizard.networking.NetworkingService
 import com.fintecsystems.xs2awizard.networking.utils.registerNetworkCallback
 import com.fintecsystems.xs2awizard.networking.utils.unregisterNetworkCallback
+import com.fintecsystems.xs2awizard.telemetry.Telemetry
+import com.fintecsystems.xs2awizard.telemetry.XS2AEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -113,13 +121,63 @@ class XS2AWizardViewModel(
     internal val connectionState: LiveData<ConnectionState>
         get() = _connectionState
 
+    /**
+     * Sends telemetry events of the current session. Only set while the wizard is running.
+     */
+    private var telemetry: Telemetry? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Timestamp of the moment the device went offline, null while online.
+     */
+    @Volatile
+    private var wentOfflineTimestamp: String? = null
+
+    /**
+     * Current state of the session, used for telemetry. Equals the callback or step of the last response.
+     */
+    private var telemetryState = ""
+
+    /**
+     * True if the host went to the background, so we only report returning to the foreground.
+     */
+    private var wasHidden = false
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             _connectionState.postValue(ConnectionState.CONNECTED)
+
+            wentOfflineTimestamp?.let { timestamp ->
+                wentOfflineTimestamp = null
+                mainHandler.post { telemetry?.log(XS2AEvent.connectionReset(timestamp)) }
+            }
         }
 
         override fun onLost(network: Network) {
             _connectionState.postValue(ConnectionState.DISCONNECTED)
+
+            wentOfflineTimestamp = Telemetry.isoTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    /**
+     * Reports the visibility of the host to the telemetry.
+     * Counterpart of the `visibilitychange` listener of the js-api.
+     */
+    private val visibilityObserver = LifecycleEventObserver { _, event ->
+        when (event) {
+            Lifecycle.Event.ON_STOP -> {
+                wasHidden = true
+                telemetry?.log(XS2AEvent.visibilityChanged(false))
+            }
+
+            Lifecycle.Event.ON_START -> if (wasHidden) {
+                wasHidden = false
+                telemetry?.log(XS2AEvent.visibilityChanged(true))
+            }
+
+            else -> Unit
         }
     }
 
@@ -179,20 +237,53 @@ class XS2AWizardViewModel(
         this.redirectDeepLink = redirectDeepLink
         currentActivity = WeakReference(activity)
 
-        this.networkingService = NetworkingService(
+        val networkingService = NetworkingService(
             context,
             sessionKey,
             backendURL ?: context.getString(R.string.networking_backend_url)
         )
+        this.networkingService = networkingService
+
+        telemetry = Telemetry(sessionKey, networkingService::sendEvent)
+        telemetryState = ""
+        wasHidden = false
+        wentOfflineTimestamp = null
+
+        telemetry?.log(
+            XS2AEvent.init(
+                buildJsonObject {
+                    put("client", JsonPrimitive(context.getString(R.string.networking_xs2a_client_tag)))
+                    put("version", JsonPrimitive(BuildConfig.VERSION))
+                    put("configuration", buildJsonObject {
+                        put("language", JsonPrimitive(this@XS2AWizardViewModel.language?.name?.lowercase()))
+                        put("enableScroll", JsonPrimitive(enableScroll))
+                        put("enableBackButton", JsonPrimitive(enableBackButton))
+                        put("enableAutomaticRetry", JsonPrimitive(enableAutomaticRetry))
+                        put("redirectDeepLink", JsonPrimitive(redirectDeepLink))
+                    })
+                }
+            )
+        )
+
+        if (backendURL != null) {
+            telemetry?.log(XS2AEvent.generic("Base URL changed to: $backendURL"))
+        }
 
         context.registerNetworkCallback(networkCallback)
 
         (activity as? ComponentActivity)?.addOnNewIntentListener(onNewIntentListener)
+        (activity as? LifecycleOwner)?.lifecycle?.addObserver(visibilityObserver)
 
         initForm()
     }
 
     internal fun onStop() {
+        // The wizard is being torn down, which is the closest equivalent to the page being hidden.
+        // Has to happen before the networking service gets cleaned up.
+        telemetry?.log(XS2AEvent.pagehide())
+        telemetry = null
+        (currentActivity.get() as? LifecycleOwner)?.lifecycle?.removeObserver(visibilityObserver)
+
         // Cleanup in case the viewModel gets reused for a future request.
         _loadingIndicatorLock.value = false
         _currentWebViewUrl.value = null
@@ -315,9 +406,43 @@ class XS2AWizardViewModel(
      *
      * @param jsonBody request body.
      * @param showIndicator show loading indicator during request.
+     * @param trackAction report the action of [jsonBody] to the telemetry.
+     *                    Disable for submissions that were not triggered by the user.
      */
-    internal fun submitForm(jsonBody: JsonElement, showIndicator: Boolean = true) =
+    internal fun submitForm(
+        jsonBody: JsonElement,
+        showIndicator: Boolean = true,
+        trackAction: Boolean = true
+    ) {
+        if (trackAction) trackSubmittedAction(jsonBody)
+
         submitForm(jsonBody.toString(), showIndicator)
+    }
+
+    /**
+     * Reports the action of a submitted request body to the telemetry.
+     *
+     * Counterpart of the click events (`SUBMIT_CLICKED`, `BACK_CLICKED`, ...) and the
+     * `Submitting with action: ...` event of the js-api.
+     * Actions that are not triggered by the user (autosubmit polling etc.) are not reported.
+     */
+    private fun trackSubmittedAction(jsonBody: JsonElement) {
+        val telemetry = telemetry ?: return
+        val body = jsonBody as? JsonObject ?: return
+        val action = (body["action"] as? JsonPrimitive)?.contentOrNull ?: return
+
+        when (action) {
+            "autosubmit", "post-code", "change-language" -> return
+
+            "submit" -> telemetry.log(XS2AEvent.submitClicked())
+            "back" -> telemetry.log(XS2AEvent.backClicked())
+            "abort" -> telemetry.log(XS2AEvent.abortClicked())
+            "restart" -> telemetry.log(XS2AEvent.restartClicked())
+            // TAB_CLICKED is reported by the TabsLine itself, because its action is defined by the backend.
+        }
+
+        telemetry.log(XS2AEvent.generic("Submitting with action: $action"))
+    }
 
     /**
      * Submits form using the specified request body.
@@ -348,6 +473,8 @@ class XS2AWizardViewModel(
             jsonBody,
             onSuccess = ::onFormReceived,
             onError = {
+                // The js-api executes its error callback with status and statusText.
+                telemetry?.log(XS2AEvent.callbackExec("error", 2))
                 callbackListener?.onNetworkError()
                 _loadingIndicatorLock.value = false
             }
@@ -373,6 +500,8 @@ class XS2AWizardViewModel(
             constructJsonBody(action).toString(),
             onSuccess = onSuccess,
             onError = {
+                // The js-api executes its error callback with status and statusText.
+                telemetry?.log(XS2AEvent.callbackExec("error", 2))
                 callbackListener?.onNetworkError()
                 _loadingIndicatorLock.value = false
             }
@@ -388,6 +517,7 @@ class XS2AWizardViewModel(
         annotation: LinkAnnotation.Clickable
     ) {
         val jsonBody = MarkupParser.parseAutoSubmitPayloadAsJson(annotation.tag)
+        telemetry?.log(XS2AEvent.autosubmitLinkClicked(jsonBody))
         submitForm(constructJsonBody("autosubmit", jsonBody))
     }
 
@@ -397,7 +527,13 @@ class XS2AWizardViewModel(
      * @param jsonString form response as a JSON [String].
      */
     private fun onFormReceived(jsonString: String) {
-        val formResponse = JSONFormatter.formatter.decodeFromString<FormResponse>(jsonString)
+        val formResponse = try {
+            JSONFormatter.formatter.decodeFromString<FormResponse>(jsonString)
+        } catch (e: Exception) {
+            // Report the failure like the error logging of the js-api, then let it propagate as before.
+            telemetry?.log(XS2AEvent.error("Error[Context=process]: [${e.javaClass.simpleName}:${e.message}]"))
+            throw e
+        }
 
         // Check if we're in the right language. If not change it.
         if (Utils.checkIfLanguageNeedsToBeChanged(
@@ -426,11 +562,45 @@ class XS2AWizardViewModel(
 
         _form.value = filterFormLines(formResponse.form)
 
+        telemetryState = formResponse.callback ?: formResponse.step ?: ""
+        _form.value?.let { trackRenderedForm(it) }
+
         if (Utils.isMarshmallow && Crypto.isDeviceSecure(context)) {
             tryToAutoFillCredentials()
         }
 
         _loadingIndicatorLock.value = false
+    }
+
+    /**
+     * Reports an event of a form line to the telemetry.
+     * Does nothing while the wizard is not running.
+     */
+    internal fun track(event: XS2AEvent) {
+        telemetry?.log(event)
+    }
+
+    /**
+     * Reports a rendered form to the telemetry.
+     *
+     * Counterpart of `_execCallback('render')` and `RENDER` of the js-api and of the
+     * `INFO_SHOWN` / `WARNING_SHOWN` / `ERROR_SHOWN` events of the paragraph form element.
+     */
+    private fun trackRenderedForm(form: List<FormLineData>) {
+        val telemetry = telemetry ?: return
+
+        form.forEach {
+            if (it is ParagraphLineData) {
+                when (it.severity) {
+                    "error" -> telemetry.log(XS2AEvent.errorShown())
+                    "warning" -> telemetry.log(XS2AEvent.warningShown())
+                    "info" -> telemetry.log(XS2AEvent.infoShown())
+                }
+            }
+        }
+
+        telemetry.log(XS2AEvent.callbackExec("render", 0))
+        telemetry.log(XS2AEvent.render(telemetryState))
     }
 
     /**
@@ -544,6 +714,8 @@ class XS2AWizardViewModel(
         )
 
         if (providerData.isNotEmpty()) {
+            telemetry?.log(XS2AEvent.generic("Auto-filled stored credentials."))
+
             form.value!!.forEach { formLineData ->
                 if (formLineData is CredentialFormLineData
                     && formLineData.isLoginCredential == true
@@ -555,7 +727,8 @@ class XS2AWizardViewModel(
             }
         }
 
-        submitForm()
+        // Submitted without any user interaction, so it must not count as a click on the submit button.
+        submitForm(constructJsonBody("submit"), true, trackAction = false)
     }
 
     /**
@@ -565,6 +738,17 @@ class XS2AWizardViewModel(
      */
     private fun parseCallback(response: FormResponse) {
         currentState = response.step
+
+        // The js-api executes the error callback before all others.
+        if (response.error != null) {
+            telemetry?.log(XS2AEvent.callbackExec("error", 3))
+        }
+
+        if (!response.callback.isNullOrEmpty()) {
+            telemetry?.log(
+                XS2AEvent.callbackExec(response.callback, response.callbackParams?.size ?: 0)
+            )
+        }
 
         when (response.callback) {
             "finish" -> callbackListener?.onFinish((response.callbackParams?.getOrNull(0)?.jsonPrimitive?.content))
@@ -599,6 +783,11 @@ class XS2AWizardViewModel(
      * @param url url to open.
      */
     private fun openWebView(url: String) {
+        telemetry?.apply {
+            log(XS2AEvent.generic("Opening redirect URL in the in-app WebView."))
+            log(XS2AEvent.redirectTabOpened())
+        }
+
         _currentWebViewUrl.value = url
     }
 
@@ -606,6 +795,10 @@ class XS2AWizardViewModel(
      * Hides the WebView and shows the form again.
      */
     internal fun closeWebView() {
+        if (_currentWebViewUrl.value != null) {
+            telemetry?.log(XS2AEvent.redirectTabClosed())
+        }
+
         _currentWebViewUrl.value = null
     }
 
@@ -615,6 +808,11 @@ class XS2AWizardViewModel(
      * @param url The URl to open.
      */
     private fun openExternalUrl(url: String) {
+        telemetry?.apply {
+            log(XS2AEvent.generic("Opening redirect URL in the banking app."))
+            log(XS2AEvent.redirectTabOpened())
+        }
+
         val webIntent = Intent(Intent.ACTION_VIEW, url.toUri())
 
         currentActivity.get()!!.startActivity(webIntent)
@@ -627,7 +825,11 @@ class XS2AWizardViewModel(
      * @param url the URL to open.
      */
     internal fun openRedirectURL(url: String) {
+        telemetry?.log(XS2AEvent.redirectClicked())
+
         if (!redirectDeepLink.isNullOrEmpty() && urlSupportsAppRedirection(url)) {
+            telemetry?.log(XS2AEvent.alertShown("redirect"))
+
             AlertDialog.Builder(currentActivity.get()!!).apply {
                 setTitle(R.string.redirect_dialog_title)
                 setMessage(R.string.redirect_dialog_message)
@@ -679,6 +881,11 @@ class XS2AWizardViewModel(
      * @param success True if redirection operation was successful.
      */
     internal fun redirectionCallback(success: Boolean) {
+        // Counterpart of the 'done' / 'fail' post messages of the js-api.
+        telemetry?.log(
+            if (success) XS2AEvent.redirectDoneReceived() else XS2AEvent.redirectFailReceived()
+        )
+
         closeWebView()
 
         if (success)

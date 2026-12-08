@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import com.fintecsystems.xs2awizard.R
 import com.fintecsystems.xs2awizard.components.theme.XS2ATheme
 import com.fintecsystems.xs2awizard.components.theme.styles.TextFieldType
+import com.fintecsystems.xs2awizard.telemetry.LocalInputTracker
 
 /**
  * Pre-Styled Text used for all FormLines, with built-in focus changer.
@@ -52,14 +53,25 @@ fun FormTextField(
 ) {
     val focusManager = LocalFocusManager.current
 
+    // Shared by all text-like form lines, so this reports their interactions to the telemetry.
+    val inputTracker = LocalInputTracker.current
+
     RelevantTextField(
         modifier = modifier
             .fillMaxWidth()
-            .onFocusChanged(onFocusChanged)
+            .onFocusChanged {
+                if (it.isFocused) inputTracker?.focused()
+
+                onFocusChanged(it)
+            }
             .onGloballyPositioned(onGloballyPositioned),
         textFieldType = XS2ATheme.CURRENT.inputType,
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = {
+            inputTracker?.given(onlyOnce = true)
+
+            onValueChange(it)
+        },
         enabled = enabled,
         readOnly = readOnly,
         placeholder = if (placeholder != null) {

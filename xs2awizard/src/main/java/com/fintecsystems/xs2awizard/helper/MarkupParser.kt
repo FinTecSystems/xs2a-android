@@ -2,6 +2,7 @@ package com.fintecsystems.xs2awizard.helper
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
@@ -12,6 +13,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import com.fintecsystems.xs2awizard.telemetry.LocalEventTracker
+import com.fintecsystems.xs2awizard.telemetry.XS2AEvent
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
@@ -33,6 +36,9 @@ object MarkupParser {
         parseResult: ParseResult,
         linkInteractionListener: LinkInteractionListener? = null
     ): AnnotatedString {
+        val trackEvent = LocalEventTracker.current
+        val uriHandler = LocalUriHandler.current
+
         return buildAnnotatedString {
             parseResult.items.forEach { parseResultItem ->
                 when (parseResultItem) {
@@ -74,7 +80,18 @@ object MarkupParser {
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold
                                     )
-                                )
+                                ),
+                                // Replaces the default handling of Compose, which is why the URL
+                                // has to be opened here. This allows reporting the click to the telemetry.
+                                linkInteractionListener = {
+                                    trackEvent(XS2AEvent.linkClicked(parseResultItem.url))
+
+                                    try {
+                                        uriHandler.openUri(parseResultItem.url)
+                                    } catch (_: IllegalArgumentException) {
+                                        /* no-op: malformed URL, same as the default handling. */
+                                    }
+                                }
                             )
                         ) {
                             append(parseResultItem.text)

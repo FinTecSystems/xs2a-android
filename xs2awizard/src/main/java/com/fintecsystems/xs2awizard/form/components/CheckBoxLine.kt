@@ -27,6 +27,7 @@ import com.fintecsystems.xs2awizard.components.XS2AWizardViewModel
 import com.fintecsystems.xs2awizard.form.CheckBoxLineData
 import com.fintecsystems.xs2awizard.form.components.shared.FormText
 import com.fintecsystems.xs2awizard.helper.MarkupParser
+import com.fintecsystems.xs2awizard.telemetry.LocalInputTracker
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
@@ -48,12 +49,16 @@ fun CheckBoxLine(formData: CheckBoxLineData, viewModel: XS2AWizardViewModel) {
 
     val enabled = formData.disabled == false
 
+    val inputTracker = LocalInputTracker.current
+
     /**
      * Callback for when value of the TextField changed.
      *
      * @param newValue
      */
     fun onCheckedChange(newValue: Boolean) {
+        inputTracker?.given()
+
         checkBoxValue = newValue
         // Update formData.value as well
         formData.value = JsonPrimitive(newValue)

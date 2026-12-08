@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import com.fintecsystems.xs2awizard.components.XS2AWizardViewModel
 import com.fintecsystems.xs2awizard.form.TabsLineData
 import com.fintecsystems.xs2awizard.form.components.shared.FormTabs
+import com.fintecsystems.xs2awizard.telemetry.XS2AEvent
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -25,10 +26,13 @@ fun TabsLine(formData: TabsLineData, viewModel: XS2AWizardViewModel) {
         onSelectedChange = {
             focusManager.clearFocus()
 
+            val tabName = formData.tabs.keys.elementAt(it)
+            viewModel.track(XS2AEvent.tabClicked(tabName))
+
             viewModel.submitForm(
                 buildJsonObject {
                     put("action", formData.action)
-                    put("params", formData.tabs.keys.elementAt(it))
+                    put("params", tabName)
                 },
                 true
             )

@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.fintecsystems.xs2awizard.form.SelectLineData
 import com.fintecsystems.xs2awizard.form.components.shared.FormText
 import com.fintecsystems.xs2awizard.form.components.shared.FormTextField
+import com.fintecsystems.xs2awizard.telemetry.LocalInputTracker
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -68,6 +69,8 @@ fun SelectLine(formData: SelectLineData) {
         }
     }
 
+    val inputTracker = LocalInputTracker.current
+
     var selectIsExpanded by remember {
         mutableStateOf(false)
     }
@@ -115,6 +118,7 @@ fun SelectLine(formData: SelectLineData) {
                         }
                     },
                     onClick = {
+                        inputTracker?.given()
                         setValue(index)
                         selectIsExpanded = false
                     },

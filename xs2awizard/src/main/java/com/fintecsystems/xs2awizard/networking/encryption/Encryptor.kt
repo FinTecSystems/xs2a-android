@@ -19,6 +19,9 @@ internal class Encryptor(
 
     constructor(modulus: String, exponent: String) : this(constructKey(modulus, exponent))
 
+    // Synchronized, because the shared Cipher instance is not thread-safe and telemetry events
+    // may be encoded while a regular request is being encoded.
+    @Synchronized
     fun encodeMessage(message: String): String {
         // Generate Random password
         val password = generateRandomPassword(32)

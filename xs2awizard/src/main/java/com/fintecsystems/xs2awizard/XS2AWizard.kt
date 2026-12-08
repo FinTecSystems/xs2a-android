@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +79,10 @@ import com.fintecsystems.xs2awizard.form.components.SelectLine
 import com.fintecsystems.xs2awizard.form.components.SubmitLine
 import com.fintecsystems.xs2awizard.form.components.TabsLine
 import com.fintecsystems.xs2awizard.form.components.textLine.TextLine
+import com.fintecsystems.xs2awizard.telemetry.InputTracker
+import com.fintecsystems.xs2awizard.telemetry.LocalEventTracker
+import com.fintecsystems.xs2awizard.telemetry.LocalInputTracker
+import com.fintecsystems.xs2awizard.telemetry.XS2AEvent
 import kotlinx.coroutines.delay
 
 /**
@@ -223,6 +228,8 @@ fun XS2AWizard(
 fun FormLines(formData: List<FormLineData>, viewModel: XS2AWizardViewModel) {
     val formDataHashString = formData.hashCode().toString()
 
+    val eventTracker = remember(viewModel) { { event: XS2AEvent -> viewModel.track(event) } }
+
     formData.forEachIndexed { index, formLineData ->
         val formLineKey =
         // We have to prepend the formData hashCode, because if there is an validation error
@@ -235,33 +242,43 @@ fun FormLines(formData: List<FormLineData>, viewModel: XS2AWizardViewModel) {
 
         // Because the Composables are cached by their index we need to specify an custom key.
         key(formLineKey) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        traversalIndex = (index + 1).toFloat()
-                    }
+            // Lets the form lines report their interactions to the telemetry.
+            val inputTracker = remember {
+                (formLineData as? ValueFormLineData)?.let { InputTracker(it.name, eventTracker) }
+            }
+
+            CompositionLocalProvider(
+                LocalEventTracker provides eventTracker,
+                LocalInputTracker provides inputTracker,
             ) {
-                when (formLineData) {
-                    is AutoSubmitLineData -> AutoSubmitLine(formLineData, viewModel)
-                    is ParagraphLineData -> ParagraphLine(formLineData, viewModel)
-                    is DescriptionLineData -> DescriptionLine(formLineData, viewModel)
-                    is TextLineData -> TextLine(formLineData, viewModel)
-                    is PasswordLineData -> PasswordLine(formLineData)
-                    is CaptchaLineData -> CaptchaLine(formLineData)
-                    is SelectLineData -> SelectLine(formLineData)
-                    is CheckBoxLineData -> CheckBoxLine(formLineData, viewModel)
-                    is RadioLineData -> RadioLine(formLineData)
-                    is ImageLineData -> ImageLine(formLineData)
-                    is LogoLineData -> LogoLine(viewModel)
-                    is FlickerLineData -> FlickerLine(formLineData)
-                    is SubmitLineData -> SubmitLine(formLineData, viewModel)
-                    is AbortLineData -> AbortLine(formLineData, viewModel)
-                    is RestartLineData -> RestartLine(formLineData, viewModel)
-                    is TabsLineData -> TabsLine(formLineData, viewModel)
-                    is RedirectLineData -> RedirectLine(formLineData, viewModel)
-                    is HiddenLineData -> {
-                        /* no-op */
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            traversalIndex = (index + 1).toFloat()
+                        }
+                ) {
+                    when (formLineData) {
+                        is AutoSubmitLineData -> AutoSubmitLine(formLineData, viewModel)
+                        is ParagraphLineData -> ParagraphLine(formLineData, viewModel)
+                        is DescriptionLineData -> DescriptionLine(formLineData, viewModel)
+                        is TextLineData -> TextLine(formLineData, viewModel)
+                        is PasswordLineData -> PasswordLine(formLineData)
+                        is CaptchaLineData -> CaptchaLine(formLineData)
+                        is SelectLineData -> SelectLine(formLineData)
+                        is CheckBoxLineData -> CheckBoxLine(formLineData, viewModel)
+                        is RadioLineData -> RadioLine(formLineData)
+                        is ImageLineData -> ImageLine(formLineData)
+                        is LogoLineData -> LogoLine(viewModel)
+                        is FlickerLineData -> FlickerLine(formLineData)
+                        is SubmitLineData -> SubmitLine(formLineData, viewModel)
+                        is AbortLineData -> AbortLine(formLineData, viewModel)
+                        is RestartLineData -> RestartLine(formLineData, viewModel)
+                        is TabsLineData -> TabsLine(formLineData, viewModel)
+                        is RedirectLineData -> RedirectLine(formLineData, viewModel)
+                        is HiddenLineData -> {
+                            /* no-op */
+                        }
                     }
                 }
             }

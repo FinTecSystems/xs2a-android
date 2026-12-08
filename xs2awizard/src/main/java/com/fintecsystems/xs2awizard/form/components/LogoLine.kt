@@ -34,6 +34,7 @@ import com.fintecsystems.xs2awizard.components.XS2AWizardViewModel
 import com.fintecsystems.xs2awizard.components.theme.XS2ATheme
 import com.fintecsystems.xs2awizard.components.theme.styles.LogoVariation
 import com.fintecsystems.xs2awizard.form.components.shared.FormText
+import com.fintecsystems.xs2awizard.telemetry.XS2AEvent
 
 /**
  * Displays the Logo and shows the Imprint in an Alert on click.
@@ -75,7 +76,10 @@ fun LogoLine(viewModel: XS2AWizardViewModel) {
             .height(80.dp)
             .clickable(
                 onClickLabel = stringResource(R.string.dialog_imprint_description)
-            ) { showAlertDialog = true }
+            ) {
+                viewModel.track(XS2AEvent.alertShown("tooltipLightbox"))
+                showAlertDialog = true
+            }
     )
 
     if (showAlertDialog) {
@@ -85,7 +89,10 @@ fun LogoLine(viewModel: XS2AWizardViewModel) {
             dismissButton = {
                 TextButton(
                     shape = XS2ATheme.CURRENT.buttonShape.value,
-                    onClick = { showAlertDialog = false }
+                    onClick = {
+                        viewModel.track(XS2AEvent.closeAlertClicked())
+                        showAlertDialog = false
+                    }
                 ) {
                     FormText(
                         text = stringResource(id = R.string.dialog_dismiss),
