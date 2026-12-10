@@ -46,6 +46,8 @@ class XS2AWizardFragment() : Fragment(), XS2AWizardCallbackListener {
      * @param redirectDeepLink - Deep Link of Host-App used for returning App2App redirection.
      *                           Must match your scheme and host declared in your AndroidManifest.
      *                           e.g "<scheme>://<host>".
+     * @param enableTelemetry - If true the wizard reports usage events of the session to the XS2A backend.
+     *                          Disabled by default.
      */
     @Suppress("unused")
     constructor(
@@ -57,7 +59,8 @@ class XS2AWizardFragment() : Fragment(), XS2AWizardCallbackListener {
         enableScroll: Boolean = true,
         enableBackButton: Boolean = true,
         enableAutomaticRetry: Boolean = true,
-        redirectDeepLink: String? = null
+        redirectDeepLink: String? = null,
+        enableTelemetry: Boolean = false
     ) : this() {
         arguments = Bundle().apply {
             putString(XS2AWizardBundleKeys.sessionKey, sessionKey)
@@ -70,6 +73,7 @@ class XS2AWizardFragment() : Fragment(), XS2AWizardCallbackListener {
             putBoolean(XS2AWizardBundleKeys.enableBackButton, enableBackButton)
             putBoolean(XS2AWizardBundleKeys.enableAutomaticRetry, enableAutomaticRetry)
             putString(XS2AWizardBundleKeys.redirectDeepLink, redirectDeepLink)
+            putBoolean(XS2AWizardBundleKeys.enableTelemetry, enableTelemetry)
 
             if (fontResId != null) {
                 putInt(XS2AWizardBundleKeys.fontResId, fontResId)
@@ -115,6 +119,7 @@ class XS2AWizardFragment() : Fragment(), XS2AWizardCallbackListener {
                     enableAutomaticRetry = arguments.getBoolean(XS2AWizardBundleKeys.enableAutomaticRetry),
                     callbackListener = this@XS2AWizardFragment,
                     redirectDeepLink = arguments.getString(XS2AWizardBundleKeys.redirectDeepLink),
+                    enableTelemetry = arguments.getBoolean(XS2AWizardBundleKeys.enableTelemetry),
                     xs2aWizardViewModel = xS2AWizardViewModel
                 )
             }

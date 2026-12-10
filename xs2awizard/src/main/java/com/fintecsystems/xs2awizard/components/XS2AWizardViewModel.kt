@@ -228,6 +228,7 @@ class XS2AWizardViewModel(
         enableBackButton: Boolean,
         enableAutomaticRetry: Boolean,
         redirectDeepLink: String?,
+        enableTelemetry: Boolean,
         activity: Activity
     ) {
         this.language = language?.conformToSupportedLanguage()
@@ -244,7 +245,8 @@ class XS2AWizardViewModel(
         )
         this.networkingService = networkingService
 
-        telemetry = Telemetry(sessionKey, networkingService::sendEvent)
+        // Without a Telemetry instance, every `telemetry?.log(...)` call is a no-op.
+        telemetry = if (enableTelemetry) Telemetry(sessionKey, networkingService::sendEvent) else null
         telemetryState = ""
         wasHidden = false
         wentOfflineTimestamp = null

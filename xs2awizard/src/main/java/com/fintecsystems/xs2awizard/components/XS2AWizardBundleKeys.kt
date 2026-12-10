@@ -12,6 +12,7 @@ object XS2AWizardBundleKeys {
     const val enableBackButton = "enableBackButton"
     const val enableAutomaticRetry = "enableAutomaticRetry"
     const val redirectDeepLink = "redirectDeepLink"
+    const val enableTelemetry = "enableTelemetry"
 
     const val currentWebViewUrl = "currentWebViewUrl"
 }

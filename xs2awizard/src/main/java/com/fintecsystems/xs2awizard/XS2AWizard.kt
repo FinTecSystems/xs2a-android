@@ -107,6 +107,8 @@ import kotlinx.coroutines.delay
  * @param redirectDeepLink - Deep Link of Host-App used for returning App2App redirection.
  *                           Must match your scheme and host declared in your AndroidManifest.
  *                           e.g "<scheme>://<host>".
+ * @param enableTelemetry - If true the wizard reports usage events of the session to the XS2A backend.
+ *                          Disabled by default.
  * @param xs2aWizardViewModel - ViewModel of the Wizard-Instance.
  */
 @Composable
@@ -122,6 +124,7 @@ fun XS2AWizard(
     enableAutomaticRetry: Boolean = true,
     callbackListener: XS2AWizardCallbackListener? = null,
     redirectDeepLink: String? = null,
+    enableTelemetry: Boolean = false,
     xs2aWizardViewModel: XS2AWizardViewModel = viewModel()
 ) {
     val form by xs2aWizardViewModel.form.observeAsState(null)
@@ -159,6 +162,7 @@ fun XS2AWizard(
             enableBackButton,
             enableAutomaticRetry,
             redirectDeepLink,
+            enableTelemetry,
             context as Activity
         )
 
