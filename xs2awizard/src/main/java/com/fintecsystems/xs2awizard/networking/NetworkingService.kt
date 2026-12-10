@@ -12,7 +12,11 @@ import com.fintecsystems.xs2awizard.R
 import com.fintecsystems.xs2awizard.networking.encryption.Encryptor
 import com.fintecsystems.xs2awizard.networking.utils.registerNetworkCallback
 import com.fintecsystems.xs2awizard.networking.utils.unregisterNetworkCallback
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.net.URLEncoder
+import java.security.SecureRandom
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -28,6 +32,12 @@ internal class NetworkingService(
         context.getString(R.string.networking_public_key_modulus),
         context.getString(R.string.networking_public_key_exponent)
     )
+
+    /**
+     * Random integer in [100, 999], sent as `__xs2a_random` with every request of this session.
+     * Same as the js-api, which picks one value per page load.
+     */
+    private val random = SecureRandom().nextInt(RANDOM_MAX - RANDOM_MIN + 1) + RANDOM_MIN
 
     /**
      * URL of the telemetry endpoint. Sits next to the `jsonp` endpoint of the backend.
@@ -119,13 +129,25 @@ internal class NetworkingService(
     private fun constructBody(message: String) = mapOf(
         Pair(
             "data",
-            encryptor.encodeMessage(message)
+            encryptor.encodeMessage(addRandom(message, random))
         ),
         Pair("key", sessionKey),
     )
 
-    private companion object {
-        const val EVENT_TIMEOUT_MS = 10 * 1000
-        const val MAX_QUEUED_EVENTS = 100
+    internal companion object {
+        private const val EVENT_TIMEOUT_MS = 10 * 1000
+        private const val MAX_QUEUED_EVENTS = 100
+        private const val RANDOM_MIN = 100
+        private const val RANDOM_MAX = 999
+
+        /**
+         * Adds the `__xs2a_random` field to the JSON object [message] of a `jsonp` request.
+         * Not used for telemetry events.
+         */
+        fun addRandom(message: String, random: Int): String {
+            val body = Json.parseToJsonElement(message) as JsonObject
+
+            return JsonObject(body + ("__xs2a_random" to JsonPrimitive(random))).toString()
+        }
     }
 }

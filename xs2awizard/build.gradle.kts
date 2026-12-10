@@ -90,12 +90,10 @@ dependencies {
 
     implementation(libs.coil)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.aesEverywhere)
 
     api(libs.kotlin.parcelizeRuntime)
 
     testImplementation(libs.junit)
-    testImplementation(libs.bouncycastle.bcprov)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.robolectric)
